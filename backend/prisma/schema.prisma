@@ -1,0 +1,378 @@
+// Prisma Schema for Order & Invoice Management Backend
+// Business: Tapti Weave Textiles Pvt. Ltd. (Surat, Gujarat, India)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum UserRole {
+  ADMIN
+  STAFF
+  CUSTOMER
+}
+
+enum CartStatus {
+  ACTIVE
+  CONVERTED
+  ABANDONED
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  PARTIALLY_PAID
+  PAID
+  FAILED
+  PARTIALLY_REFUNDED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  BANK_TRANSFER
+  UPI
+  CARD
+  NEFT_RTGS
+  CHEQUE
+  CASH
+}
+
+enum InvoiceStatus {
+  ISSUED
+  CANCELLED
+}
+
+enum RefundType {
+  FULL
+  PARTIAL
+}
+
+enum RefundStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  PROCESSED
+}
+
+// ---------------------------------------------------------------------------
+// Core Entities
+// ---------------------------------------------------------------------------
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  name         String
+  role         UserRole @default(CUSTOMER)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  customer            Customer?
+  statusChanges       OrderStatusHistory[]
+  requestedRefunds    Refund[]             @relation("RefundRequestedBy")
+  processedRefunds    Refund[]             @relation("RefundProcessedBy")
+
+  @@index([role])
+  @@map("users")
+}
+
+model Customer {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @unique @map("user_id") @db.Uuid
+  businessName String   @map("business_name")
+  contactName  String   @map("contact_name")
+  email        String   @unique
+  phone        String
+  addressLine1 String   @map("address_line1")
+  addressLine2 String?  @map("address_line2")
+  city         String
+  state        String
+  stateCode    String   @map("state_code") @db.VarChar(2)
+  pincode      String   @db.VarChar(10)
+  gstin        String?  @db.VarChar(15)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  carts    Cart[]
+  orders   Order[]
+  invoices Invoice[]
+
+  @@index([stateCode])
+  @@index([gstin])
+  @@index([city])
+  @@map("customers")
+}
+
+model Product {
+  id            String   @id @default(uuid()) @db.Uuid
+  sku           String   @unique
+  name          String
+  description   String
+  category      String
+  fabricType    String   @map("fabric_type")
+  gsm           Int?
+  color         String
+  unit          String   @default("METER")
+  hsnCode       String   @map("hsn_code") @db.VarChar(8)
+  gstRate       Decimal  @map("gst_rate") @db.Decimal(5, 2)
+  unitPrice     Decimal  @map("unit_price") @db.Decimal(12, 2)
+  stockQuantity Int      @default(0) @map("stock_quantity")
+  minOrderQty   Int      @default(1) @map("min_order_qty")
+  isActive      Boolean  @default(true) @map("is_active")
+  imageUrl      String?  @map("image_url")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  cartItems  CartItem[]
+  orderItems OrderItem[]
+
+  @@index([category])
+  @@index([hsnCode])
+  @@index([isActive])
+  @@index([name])
+  @@map("products")
+}
+
+model Cart {
+  id         String     @id @default(uuid()) @db.Uuid
+  customerId String     @map("customer_id") @db.Uuid
+  status     CartStatus @default(ACTIVE)
+  createdAt  DateTime   @default(now()) @map("created_at")
+  updatedAt  DateTime   @updatedAt @map("updated_at")
+
+  customer Customer   @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  items    CartItem[]
+  order    Order?
+
+  @@index([customerId, status])
+  @@map("carts")
+}
+
+model CartItem {
+  id        String   @id @default(uuid()) @db.Uuid
+  cartId    String   @map("cart_id") @db.Uuid
+  productId String   @map("product_id") @db.Uuid
+  quantity  Int
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  cart    Cart    @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@unique([cartId, productId])
+  @@index([cartId])
+  @@index([productId])
+  @@map("cart_items")
+}
+
+model Order {
+  id                String        @id @default(uuid()) @db.Uuid
+  orderNumber       String        @unique @map("order_number")
+  customerId        String        @map("customer_id") @db.Uuid
+  cartId            String?       @unique @map("cart_id") @db.Uuid
+  idempotencyKey    String?       @unique @map("idempotency_key")
+  status            OrderStatus   @default(PENDING)
+  paymentStatus     PaymentStatus @default(PENDING) @map("payment_status")
+  placeOfSupply     String        @map("place_of_supply")
+  placeOfSupplyCode String        @map("place_of_supply_code") @db.VarChar(2)
+  isIntraState      Boolean       @map("is_intra_state")
+  subtotal          Decimal       @db.Decimal(14, 2)
+  totalCgst         Decimal       @map("total_cgst") @db.Decimal(14, 2)
+  totalSgst         Decimal       @map("total_sgst") @db.Decimal(14, 2)
+  totalIgst         Decimal       @map("total_igst") @db.Decimal(14, 2)
+  totalTax          Decimal       @map("total_tax") @db.Decimal(14, 2)
+  roundOff          Decimal       @default(0.00) @map("round_off") @db.Decimal(6, 2)
+  totalAmount       Decimal       @map("total_amount") @db.Decimal(14, 2)
+  shippingAddress   Json          @map("shipping_address")
+  notes             String?
+  completedAt       DateTime?     @map("completed_at")
+  cancelledAt       DateTime?     @map("cancelled_at")
+  createdAt         DateTime      @default(now()) @map("created_at")
+  updatedAt         DateTime      @updatedAt @map("updated_at")
+
+  customer      Customer             @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  cart          Cart?                @relation(fields: [cartId], references: [id], onDelete: SetNull)
+  items         OrderItem[]
+  payments      Payment[]
+  invoice       Invoice?
+  refunds       Refund[]
+  statusHistory OrderStatusHistory[]
+
+  @@index([customerId])
+  @@index([status])
+  @@index([paymentStatus])
+  @@index([createdAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id            String   @id @default(uuid()) @db.Uuid
+  orderId       String   @map("order_id") @db.Uuid
+  productId     String   @map("product_id") @db.Uuid
+  productName   String   @map("product_name")
+  sku           String
+  hsnCode       String   @map("hsn_code") @db.VarChar(8)
+  unit          String
+  quantity      Int
+  unitPrice     Decimal  @map("unit_price") @db.Decimal(12, 2)
+  taxableAmount Decimal  @map("taxable_amount") @db.Decimal(14, 2)
+  gstRate       Decimal  @map("gst_rate") @db.Decimal(5, 2)
+  cgstRate      Decimal  @map("cgst_rate") @db.Decimal(5, 2)
+  sgstRate      Decimal  @map("sgst_rate") @db.Decimal(5, 2)
+  igstRate      Decimal  @map("igst_rate") @db.Decimal(5, 2)
+  cgstAmount    Decimal  @map("cgst_amount") @db.Decimal(14, 2)
+  sgstAmount    Decimal  @map("sgst_amount") @db.Decimal(14, 2)
+  igstAmount    Decimal  @map("igst_amount") @db.Decimal(14, 2)
+  totalAmount   Decimal  @map("total_amount") @db.Decimal(14, 2)
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@index([productId])
+  @@index([hsnCode])
+  @@map("order_items")
+}
+
+model Payment {
+  id               String        @id @default(uuid()) @db.Uuid
+  orderId          String        @map("order_id") @db.Uuid
+  paymentReference String        @unique @map("payment_reference")
+  method           PaymentMethod
+  status           PaymentStatus @default(PENDING)
+  amount           Decimal       @db.Decimal(14, 2)
+  currency         String        @default("INR") @db.VarChar(3)
+  paidAt           DateTime?     @map("paid_at")
+  metadata         Json?
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+
+  order   Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  refunds Refund[]
+
+  @@index([orderId])
+  @@index([status])
+  @@index([paidAt])
+  @@map("payments")
+}
+
+model Invoice {
+  id                   String        @id @default(uuid()) @db.Uuid
+  invoiceNumber        String        @unique @map("invoice_number")
+  orderId              String        @unique @map("order_id") @db.Uuid
+  customerId           String        @map("customer_id") @db.Uuid
+  invoiceDate          DateTime      @default(now()) @map("invoice_date")
+  financialYear        String        @map("financial_year") @db.VarChar(7)
+  sellerName           String        @map("seller_name")
+  sellerAddress        String        @map("seller_address")
+  sellerState          String        @map("seller_state")
+  sellerStateCode      String        @map("seller_state_code") @db.VarChar(2)
+  sellerGstin          String        @map("seller_gstin") @db.VarChar(15)
+  customerName         String        @map("customer_name")
+  customerBusinessName String        @map("customer_business_name")
+  customerAddress      String        @map("customer_address")
+  customerState        String        @map("customer_state")
+  customerStateCode    String        @map("customer_state_code") @db.VarChar(2)
+  customerGstin        String?       @map("customer_gstin") @db.VarChar(15)
+  placeOfSupply        String        @map("place_of_supply")
+  placeOfSupplyCode    String        @map("place_of_supply_code") @db.VarChar(2)
+  isIntraState         Boolean       @map("is_intra_state")
+  subtotal             Decimal       @db.Decimal(14, 2)
+  cgstAmount           Decimal       @map("cgst_amount") @db.Decimal(14, 2)
+  sgstAmount           Decimal       @map("sgst_amount") @db.Decimal(14, 2)
+  igstAmount           Decimal       @map("igst_amount") @db.Decimal(14, 2)
+  totalTax             Decimal       @map("total_tax") @db.Decimal(14, 2)
+  roundOff             Decimal       @default(0.00) @map("round_off") @db.Decimal(6, 2)
+  totalAmount          Decimal       @map("total_amount") @db.Decimal(14, 2)
+  status               InvoiceStatus @default(ISSUED)
+  lineItemsSnapshot    Json          @map("line_items_snapshot")
+  createdAt            DateTime      @default(now()) @map("created_at")
+  updatedAt            DateTime      @updatedAt @map("updated_at")
+
+  order    Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
+  @@index([customerId])
+  @@index([financialYear])
+  @@index([invoiceDate])
+  @@index([status])
+  @@map("invoices")
+}
+
+model Refund {
+  id             String       @id @default(uuid()) @db.Uuid
+  refundNumber   String       @unique @map("refund_number")
+  orderId        String       @map("order_id") @db.Uuid
+  paymentId      String       @map("payment_id") @db.Uuid
+  requestedById  String       @map("requested_by_id") @db.Uuid
+  processedById  String?      @map("processed_by_id") @db.Uuid
+  idempotencyKey String?      @unique @map("idempotency_key")
+  type           RefundType
+  amount         Decimal      @db.Decimal(14, 2)
+  reason         String
+  status         RefundStatus @default(PENDING)
+  adminNotes     String?      @map("admin_notes")
+  processedAt    DateTime?    @map("processed_at")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  order       Order   @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  payment     Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  requestedBy User    @relation("RefundRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
+  processedBy User?   @relation("RefundProcessedBy", fields: [processedById], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@index([paymentId])
+  @@index([status])
+  @@index([createdAt])
+  @@map("refunds")
+}
+
+// ---------------------------------------------------------------------------
+// Supporting Audit & Concurrency-Safe Sequencing Tables
+// ---------------------------------------------------------------------------
+
+model OrderStatusHistory {
+  id          String       @id @default(uuid()) @db.Uuid
+  orderId     String       @map("order_id") @db.Uuid
+  fromStatus  OrderStatus? @map("from_status")
+  toStatus    OrderStatus  @map("to_status")
+  changedById String?      @map("changed_by_id") @db.Uuid
+  reason      String?
+  createdAt   DateTime     @default(now()) @map("created_at")
+
+  order     Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  changedBy User? @relation(fields: [changedById], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@index([createdAt])
+  @@map("order_status_history")
+}
+
+model InvoiceSequence {
+  financialYear String   @id @map("financial_year") @db.VarChar(7)
+  lastNumber    Int      @default(0) @map("last_number")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@map("invoice_sequences")
+}

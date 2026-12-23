@@ -1,0 +1,17 @@
+{
+  "name": "order-invoice-frontend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Minimal SSR/SSG Next.js storefront for Tapti Weave Textiles (SEO-focused public catalog)",
+  "scripts": {
+    "dev": "next dev -p 3000",
+    "build": "next build",
+    "start": "next start -p 3000",
+    "lint": "next lint"
+  },
+  "dependencies": {
+    "next": "14.2.24",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  }
+}

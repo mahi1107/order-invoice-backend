@@ -1,0 +1,10 @@
+process.env.NODE_ENV = 'test';
+process.env.JWT_SECRET = 'test-jwt-secret-key-at-least-32-characters-long';
+process.env.JWT_EXPIRES_IN = '2h';
+process.env.BCRYPT_SALT_ROUNDS = '4';
+process.env.SELLER_NAME = 'Tapti Weave Textiles Pvt. Ltd.';
+process.env.SELLER_ADDRESS = 'Plot No. 42, GIDC Apparel & Textile Park, Sachin, Surat, Gujarat - 394230';
+process.env.SELLER_STATE = 'Gujarat';
+process.env.SELLER_STATE_CODE = '24';
+process.env.SELLER_GSTIN = '24AABCT1234F1Z5';
+process.env.INVOICE_PREFIX = 'TW';
